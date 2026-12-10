@@ -1127,7 +1127,7 @@ const S = [
   { t:'Вижу', s:'Друг, который видит сеть', hero:true, hint:{ at:'hero', tip:'Нажми на шар' }, act: () => { hOrb.tap(); hOrb.speak(); Q(() => { if (cur === 0) go(1); }, 400); }, noNext:true },
   { t:'Всегда\nрядом', s:'Живёт в экшен-кнопке на Главной', cam:{ side:'L', f:ORB, z:2.1 },
     hint:{ at:ORB, tip:'Нажми на шар', pill:true }, act: () => { c.orb.tap(); c.say('Всё вижу, всё в порядке', 4200); }, adv: 2900 },
-  { t:'Чувствует\nсеть', s:'Свет начинает мигать', cam:{ side:'R', f:[201, 690], z:1.9 },
+  { t:'Чувствует\nсеть', s:'Свет начинает моргать, если теряется связь с интернетом', cam:{ side:'R', f:[201, 690], z:1.9 },
     hint:{ at:'pill', tip:'Сделай сеть медленной' }, act: () => {
       setCam({ side:'R', f:ORB, z:2.7 });   // Magic Move к шару: центр кадра на шаре
       c.T(() => { c.setNet('slow'); c.orb.el.animate([{ transform:'scale(1)' }, { transform:'scale(1.08)' }, { transform:'scale(1)' }], { duration:700, easing:'cubic-bezier(.4,0,.2,1)' }); }, 500);
