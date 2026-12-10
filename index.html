@@ -1277,5 +1277,197 @@ go(0);
 })();
 
 </script>
+<script>
+/* Тестовый звук презентации «Вижу»: всё синтезируется Web Audio, без файлов.
+   Музыка — тихий эмбиент-пэд (~−30 dB), старт на первом клике/клавише с fade-in 2,5 с.
+   Эффекты: «тик» на нажатия, «вжух» на смену слайда. M или иконка в углу — выключить. */
+(() => {
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  let ctx, master, music, fx, noise, started = false, muted = false;
+  try { muted = localStorage.getItem('vijuMute') === '1'; } catch (e) {}
+  const dB = v => Math.pow(10, v / 20);
+
+  /* ---------- иконка динамика ---------- */
+  const st = document.createElement('style');
+  st.textContent = '.snd{position:fixed;top:20px;right:24px;z-index:90;width:36px;height:36px;padding:8px;border:0;border-radius:50%;background:rgba(255,255,255,.06);color:#f5f5f7;opacity:.45;cursor:pointer;transition:opacity .25s,background .25s}' +
+    '.snd:hover{opacity:.9;background:rgba(255,255,255,.12)}.snd svg{display:block;width:20px;height:20px}.snd .w{transition:opacity .2s}.snd.off .w{opacity:0}.snd .x{opacity:0;transition:opacity .2s}.snd.off .x{opacity:1}';
+  document.head.appendChild(st);
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'snd'; btn.setAttribute('aria-label', 'Звук');
+  btn.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5h2.6L9.5 4v12L5.6 12.5H3z" fill="currentColor" stroke="none"/><path class="w" d="M12.6 7.2a4 4 0 0 1 0 5.6M14.8 5a7 7 0 0 1 0 10"/><path class="x" d="M13 7.5l5 5M18 7.5l-5 5"/></svg>';
+  document.body.appendChild(btn);
+  const paint = () => { btn.classList.toggle('off', muted); btn.setAttribute('aria-pressed', String(!muted)); };
+  paint();
+
+  /* ---------- граф: создаётся один раз ---------- */
+  function init(){
+    ctx = new AC();
+    master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+    // реверберация из синтезированного импульса (затухающий шум 3,5 с)
+    const len = ctx.sampleRate * 3.5, ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++){ const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random()*2 - 1) * Math.pow(1 - i/len, 3); }
+    const rev = ctx.createConvolver(); rev.buffer = ir; const wet = ctx.createGain(); wet.gain.value = .55; rev.connect(wet); wet.connect(master);
+    music = ctx.createGain(); music.gain.value = dB(-30);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .3;
+    const lfo = ctx.createOscillator(), lfoG = ctx.createGain(); lfo.frequency.value = .05; lfoG.gain.value = 300; lfo.connect(lfoG); lfoG.connect(lp.frequency); lfo.start();
+    music.connect(lp); lp.connect(master); lp.connect(rev);
+    fx = ctx.createGain(); fx.gain.value = dB(-22); fx.connect(master); fx.connect(rev);
+    // шум для «вжуха» — один буфер на всё время
+    noise = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
+    const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random()*2 - 1;
+    pad();
+  }
+
+  /* ---------- эмбиент-пэд: аккорды с длинными перекрытиями, без шва (генерируется, не луп) ---------- */
+  const N = n => 440 * Math.pow(2, (n - 69) / 12);
+  const CH = [[50,57,62,66,69,73], [47,54,59,62,66,71], [43,50,55,59,62,69], [45,52,57,61,64,71]];   // Dmaj9, Bm9, Gmaj9, A6/9 — мягкие, без доминантового напряжения
+  const BAR = 9, ATT = 4.5, REL = 7;
+  let ci = 0;
+  function chord(t){
+    const notes = CH[ci++ % CH.length];
+    notes.forEach((n, k) => {
+      const g = ctx.createGain(), peak = (k === 0 ? .32 : .2) / notes.length;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + ATT);
+      g.gain.setValueAtTime(peak, t + BAR); g.gain.linearRampToValueAtTime(0, t + BAR + REL);
+      g.connect(music);
+      [-4, 4].forEach((det, j) => {
+        const o = ctx.createOscillator(); o.type = j ? 'triangle' : 'sine'; o.frequency.value = N(n); o.detune.value = det + (Math.random()*2 - 1);
+        o.connect(g); o.start(t); o.stop(t + BAR + REL + .1);
+      });
+    });
+  }
+  function pad(){
+    let next = ctx.currentTime + .05;
+    const tick = () => { while (next < ctx.currentTime + 2){ chord(next); next += BAR; } };
+    tick(); setInterval(tick, 1000);
+  }
+
+  /* ---------- эффекты ---------- */
+  function tap(){
+    if (!ctx || muted) return; const t = ctx.currentTime;
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
+    o.frequency.setValueAtTime(1320, t); o.frequency.exponentialRampToValueAtTime(760, t + .06);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.5, t + .004); g.gain.exponentialRampToValueAtTime(.001, t + .09);
+    o.connect(g); g.connect(fx); o.start(t); o.stop(t + .1);
+  }
+  let lastW = 0;
+  function whoosh(){
+    if (!ctx || muted) return; const t = ctx.currentTime; if (t - lastW < .5) return; lastW = t;
+    const d = 1.1, s = ctx.createBufferSource(); s.buffer = noise;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.1;
+    bp.frequency.setValueAtTime(280, t); bp.frequency.exponentialRampToValueAtTime(1900, t + d*.45); bp.frequency.exponentialRampToValueAtTime(450, t + d);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.32, t + d*.4); g.gain.exponentialRampToValueAtTime(.001, t + d);
+    s.connect(bp); bp.connect(g); g.connect(fx); s.start(t); s.stop(t + d + .05);
+  }
+
+  /* мигание шара при медленной сети: тихий стеклянный «пинг» в начале каждого провала яркости */
+  const PING = [81, 83, 86, 88, 90];   // A5 B5 D6 E6 F#6 — пентатоника в тон пэду
+  let lastP = 0;
+  function ping(k){
+    if (!ctx || muted) return; const t = ctx.currentTime; if (t - lastP < .09) return; lastP = t;
+    const f = N(PING[Math.random()*PING.length | 0]) * Math.pow(2, (Math.random()*2 - 1) * 12/1200), a = .16 * k;
+    [[1, a, .45], [2.76, a*.25, .18]].forEach(([m, pk, dec]) => {   // основной тон + «стеклянный» обертон
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = f*m;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(pk, t + .004); g.gain.exponentialRampToValueAtTime(.0005, t + dec);
+      o.connect(g); g.connect(fx); o.start(t); o.stop(t + dec + .02);
+    });
+  }
+
+  /* печать текста в баблах: мягкий «тап» на вывод символов, не чаще раза в 50–70 мс */
+  let lastK = 0, gapK = .06;
+  function key(){
+    if (!ctx || muted) return; const t = ctx.currentTime; if (t - lastK < gapK) return; lastK = t; gapK = .05 + Math.random()*.02;
+    const o = ctx.createOscillator(), g = ctx.createGain(), f = 1500 * Math.pow(2, (Math.random()*2 - 1) * .18), a = .07 + Math.random()*.05;
+    o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f*.7, t + .03);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + .003); g.gain.exponentialRampToValueAtTime(.0005, t + .045);
+    o.connect(g); g.connect(fx); o.start(t); o.stop(t + .05);
+  }
+
+  /* сеть вернулась: мягкое восходящее арпеджио D–F#–A–D в тон пэду, синхронно с зелёной волной по краю (1,5 с) */
+  function success(){
+    if (!ctx || muted) return; const t0 = ctx.currentTime + .01;
+    [[74, 0, .2], [78, .13, .18], [81, .26, .17], [86, .42, .1]].forEach(([n, at, a]) => {
+      const t = t0 + at, g = ctx.createGain();
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + .015); g.gain.exponentialRampToValueAtTime(.0005, t + 1.7);
+      g.connect(fx);
+      [[1, 'sine', 1], [2, 'sine', .12], [1, 'triangle', .25]].forEach(([m, type, k]) => {
+        const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = N(n)*m; o.detune.value = (Math.random()*2 - 1)*3; og.gain.value = k;
+        o.connect(og); og.connect(g); o.start(t); o.stop(t + 1.75);
+      });
+    });
+  }
+
+  /* сборка Тайника: капли сыплются и уплотняются, под ними лёгкий восходящий фон; тик на каждый прилетевший кадр; в конце тихий аккорд «готово» */
+  let col = null;
+  function glass(t, f, a, dec){
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + .003); g.gain.exponentialRampToValueAtTime(.0005, t + dec);
+    o.connect(g); g.connect(fx); o.start(t); o.stop(t + dec + .02); return o;
+  }
+  function collectStop(){
+    if (!col) return; const t = ctx.currentTime;
+    col.nodes.forEach(n => { try { n.stop(t + .25); } catch (e) {} });
+    col.g.gain.cancelScheduledValues(t); col.g.gain.setValueAtTime(col.g.gain.value, t); col.g.gain.linearRampToValueAtTime(0, t + .2); col = null;
+  }
+  function collect(ms){
+    if (!ctx || muted) return; collectStop();
+    const t = ctx.currentTime, d = ms/1000, g = ctx.createGain(); g.connect(fx);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + .4); g.gain.setValueAtTime(1, t + d); g.gain.linearRampToValueAtTime(0, t + d + .6);
+    const nodes = [];
+    // восходящий фон: тихий синус D4→A4 и шум, фильтр которого раскрывается
+    const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(N(62), t); o.frequency.exponentialRampToValueAtTime(N(69), t + d + .4); og.gain.value = .05; o.connect(og); og.connect(g); o.start(t); o.stop(t + d + .7); nodes.push(o);
+    const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2; bp.frequency.setValueAtTime(500, t); bp.frequency.exponentialRampToValueAtTime(2600, t + d + .4);
+    const sg = ctx.createGain(); sg.gain.value = .035; s.connect(bp); bp.connect(sg); sg.connect(g); s.start(t); s.stop(t + d + .7); nodes.push(s);
+    // капли: интервал сжимается со 190 до 55 мс
+    for (let x = .05; x < d; ){ const k = x/d; nodes.push(glass(t + x, N(PING[Math.random()*PING.length | 0] + 12*(Math.random() < .3)) * Math.pow(2, (Math.random()*2 - 1)*.02), (.025 + .02*k) * (.7 + Math.random()*.6), .12)); x += (.19 - .135*k) * (.75 + Math.random()*.5); }
+    col = { g, nodes };
+  }
+  function drop(i){   // кадр долетел до шара: свой тик, шаг вверх по пентатонике
+    if (!ctx || muted) return; const t = ctx.currentTime, n = [74, 76, 78, 81, 83, 86, 88][i % 7];
+    glass(t, N(n) * Math.pow(2, (Math.random()*2 - 1)*.015), .1 + Math.random()*.03, .3);
+  }
+  function done(){   // аккорд «готово»: D-мажор разом, мягче и тише звука возвращения сети
+    if (!ctx || muted) return; collectStop(); const t = ctx.currentTime + .01;
+    [74, 78, 81].forEach(n => { const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.07, t + .03); g.gain.exponentialRampToValueAtTime(.0005, t + 1.3); g.connect(fx);
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = N(n); o.detune.value = (Math.random()*2 - 1)*3; o.connect(g); o.start(t); o.stop(t + 1.35); });
+  }
+
+  // хуки из orb.js: начало провала яркости шара, каждый выведенный символ в бабле, зелёная волна «сеть вернулась»
+  window.__orbSnd = { dip: d => ping(Math.min(1, d/.65)), key: ch => { if (ch && ch.trim()) key(); }, wave: success, collect, drop, done, stop: () => ctx && collectStop() };
+
+  /* ---------- включение / выключение ---------- */
+  function setMute(m){
+    muted = m; paint(); try { localStorage.setItem('vijuMute', m ? '1' : '0'); } catch (e) {}
+    if (!ctx) return; const t = ctx.currentTime; master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(master.gain.value, t);
+    master.gain.linearRampToValueAtTime(m ? 0 : 1, t + (m ? .4 : 1.5));
+  }
+  function start(){
+    if (started) return; started = true; init();
+    if (ctx.state === 'suspended') ctx.resume();
+    if (!muted){ const t = ctx.currentTime; master.gain.setValueAtTime(0, t); master.gain.linearRampToValueAtTime(1, t + 2.5); }
+  }
+  btn.addEventListener('click', e => { e.stopPropagation(); start(); setMute(!muted); if (!muted) tap(); });
+  addEventListener('keydown', e => {
+    if (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь'){ start(); setMute(!muted); return; }
+    start();
+  }, true);
+
+  /* нажатия: любые кнопки и активные элементы мокапа (включая Главную внутри iframe) */
+  const TAP = 'button,.pill,.hit,[data-net],[data-sc],a,[role=button],.card,.ch';
+  const onDown = e => { start(); const el = e.target.closest && e.target.closest(TAP); if (el && el !== btn) tap(); };
+  addEventListener('pointerdown', onDown, true);
+  const hookFrame = () => document.querySelectorAll('iframe').forEach(f => {
+    try { const w = f.contentWindow; if (w && !w.__sndHook){ w.__sndHook = 1; w.addEventListener('pointerdown', e => { start(); tap(); }, true); w.addEventListener('keydown', e => { if (/^[mMьЬ]$/.test(e.key)){ start(); setMute(!muted); } }, true); } } catch (e) {}
+  });
+  hookFrame(); setInterval(hookFrame, 2000);
+
+  /* смена слайда: точки навигации меняют aria-current в такт Magic Move */
+  const dots = document.getElementById('dots');
+  if (dots) new MutationObserver(ms => { if (ms.some(m => m.attributeName === 'aria-current' && m.target.getAttribute('aria-current') === 'true')) whoosh(); })
+    .observe(dots, { subtree: true, attributes: true, attributeFilter: ['aria-current'] });
+
+  window.__snd = { tap, whoosh, ping, key, success, collect, drop, done, setMute, get ctx(){ return ctx; } };
+})();
+
+</script>
 </body>
 </html>
