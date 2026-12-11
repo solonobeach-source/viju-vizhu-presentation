@@ -1309,11 +1309,11 @@ go(0);
     const len = ctx.sampleRate * 3.5, ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++){ const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random()*2 - 1) * Math.pow(1 - i/len, 3); }
     const rev = ctx.createConvolver(); rev.buffer = ir; const wet = ctx.createGain(); wet.gain.value = .55; rev.connect(wet); wet.connect(master);
-    music = ctx.createGain(); music.gain.value = dB(-21);   // было −30, +9 dB
+    music = ctx.createGain(); music.gain.value = dB(-13);   // было −30 → −21 → −13
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .3;
     const lfo = ctx.createOscillator(), lfoG = ctx.createGain(); lfo.frequency.value = .05; lfoG.gain.value = 300; lfo.connect(lfoG); lfoG.connect(lp.frequency); lfo.start();
     music.connect(lp); lp.connect(master); lp.connect(rev);
-    fx = ctx.createGain(); fx.gain.value = dB(-16); fx.connect(master); fx.connect(rev);   // было −22, +6 dB
+    fx = ctx.createGain(); fx.gain.value = dB(-8); fx.connect(master); fx.connect(rev);   // было −22 → −16 → −8
     // шум для «вжуха» — один буфер на всё время
     noise = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
     const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random()*2 - 1;
