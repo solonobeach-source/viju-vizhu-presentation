@@ -1279,7 +1279,7 @@ go(0);
 </script>
 <script>
 /* Тестовый звук презентации «Вижу»: всё синтезируется Web Audio, без файлов.
-   Музыка — тихий эмбиент-пэд (~−30 dB), старт на первом клике/клавише с fade-in 2,5 с.
+   Музыка — эмбиент-пэд (~−21 dB), эффекты −16 dB, на мастере мягкий лимитер, старт на первом клике/клавише с fade-in 2,5 с.
    Эффекты: «тик» на нажатия, «вжух» на смену слайда. M или иконка в углу — выключить. */
 (() => {
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -1301,16 +1301,19 @@ go(0);
   /* ---------- граф: создаётся один раз ---------- */
   function init(){
     ctx = new AC();
-    master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = 0;
+    // лимитер на мастере: до −3 dBFS не трогает ничего, выше — держит пики без клиппинга
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = .002; lim.release.value = .2;
+    master.connect(lim); lim.connect(ctx.destination);
     // реверберация из синтезированного импульса (затухающий шум 3,5 с)
     const len = ctx.sampleRate * 3.5, ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++){ const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random()*2 - 1) * Math.pow(1 - i/len, 3); }
     const rev = ctx.createConvolver(); rev.buffer = ir; const wet = ctx.createGain(); wet.gain.value = .55; rev.connect(wet); wet.connect(master);
-    music = ctx.createGain(); music.gain.value = dB(-30);
+    music = ctx.createGain(); music.gain.value = dB(-21);   // было −30, +9 dB
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .3;
     const lfo = ctx.createOscillator(), lfoG = ctx.createGain(); lfo.frequency.value = .05; lfoG.gain.value = 300; lfo.connect(lfoG); lfoG.connect(lp.frequency); lfo.start();
     music.connect(lp); lp.connect(master); lp.connect(rev);
-    fx = ctx.createGain(); fx.gain.value = dB(-22); fx.connect(master); fx.connect(rev);
+    fx = ctx.createGain(); fx.gain.value = dB(-16); fx.connect(master); fx.connect(rev);   // было −22, +6 dB
     // шум для «вжуха» — один буфер на всё время
     noise = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
     const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random()*2 - 1;
